@@ -2,7 +2,7 @@
 
 Jarvis recognizes a set of spoken English commands locally. It works on Android 9 and later. This is a personal, locally signed APK. It does not need a cloud account, subscription or internet permission.
 
-[Download Jarvis 1.0 for Android](https://github.com/cyclops-stack/Jarvis/releases/download/v1.0/Jarvis.apk) · [Release notes and checksums](https://github.com/cyclops-stack/Jarvis/releases/tag/v1.0)
+[Download Jarvis 1.0 for Android](https://github.com/cyclops-stack/Jarvis/raw/refs/heads/version-one/releases/v1.0/Jarvis.apk) · [Release notes](https://github.com/cyclops-stack/Jarvis/releases/tag/v1.0) · [SHA-256 checksum](releases/v1.0/SHA256SUMS)
 
 ## Get started
 
