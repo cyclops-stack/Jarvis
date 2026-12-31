@@ -1,5 +1,16 @@
 # Verification
 
+## 1.1.1 bilingual conversation and screen controls
+
+- The build passed the Java checks with 149 grammar entries, including the wake/lock distinction, Hindi actions, question routing and keeping conversational follow-ups separate from phone actions.
+- The desktop streaming test passed all 12 synthetic English audio checks with the two recognizers. This includes “Jarvis, wake up” followed by an open question.
+- In a separate desktop test, the bundled Hindi model transcribed synthetic “समय बताओ”, “नमस्ते”, “आप कैसे हैं” and “भारत की राजधानी क्या है” correctly. Four other samples were misheard or truncated, including a battery question. Accents, noise and phrasing matter.
+- The chat test uses a fake HTTPS transport in a separate JVM. It checked UTF-8 replies, a four-turn memory limit, keeping the API key out of the prompt and refusing to send another question after the session closes. It makes no live API call.
+- Package version code 3, signing certificate continuity and the Hindi asset checksum were verified. New capabilities include internet access for optional online chat and an optional device administrator receiver limited to force-lock.
+- A 1.1.1 test build installed over 1.1 on a disposable Android 9 emulator. External instrumentation tapped Language, started the listener, checked the Hindi time response and stopped the microphone. A synthetic “समय बताओ” sample routed to the time action through the packaged Android decoder. Subsequent changes kept chat answers visible during follow-ups and ended chat when switching tabs.
+- The final signed APK was installed on the emulator. After enabling its lock-only administrator, external instrumentation verified the lock phrase parser and called the screen lock implementation. The display became non-interactive. The test removed the administrator afterward.
+- Live online API responses, physical microphone and speakers, voice lock, biometrics and HyperOS background behavior have not been verified on a handset.
+
 ## 1.1 voice and setup fixes
 
 - Run `python3 build.py` for the Java tests covering 138 sample grammar entries, the eight-second wake window, the one-command limit, cancellation on leaving the screen, confidence checks and microphone sample conversion.

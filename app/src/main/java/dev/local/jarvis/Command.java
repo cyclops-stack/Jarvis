@@ -5,7 +5,7 @@ import java.util.regex.*;
 
 final class Command {
     enum Kind {
-        UNLOCK, OPEN, CALL, TEXT, LIGHT_ON, LIGHT_OFF, PLAY, PAUSE, NEXT, PREVIOUS,
+        LOCK, TALK, UNLOCK, OPEN, CALL, TEXT, LIGHT_ON, LIGHT_OFF, PLAY, PAUSE, NEXT, PREVIOUS,
         LOUDER, QUIETER, TIME, BATTERY, TIMER, CANCEL_TIMER, TIMER_LEFT, STOP, HELP, UNKNOWN
     }
     final Kind kind;
@@ -30,7 +30,9 @@ final class Command {
     private static final Pattern TIMER = Pattern.compile(
         "(?:(?:set |start )?(?:a )?timer (?:for )?|(?:set |start )(?:a )?)([a-z0-9 ]+) (seconds?|minutes?|hours?)(?: timer)?");
     static {
-        add(Kind.UNLOCK, "unlock", "unlock phone", "unlock my phone", "unlock the phone", "wake up", "wake my phone");
+        add(Kind.UNLOCK, "unlock", "unlock phone", "unlock my phone", "unlock the phone", "wake my phone");
+        add(Kind.LOCK,"lock phone","lock my phone","lock the phone","lock screen","lock my screen");
+        add(Kind.TALK,"wake up","hello","how are you","tell me a joke","who are you","thank you","what day is it");
         add(Kind.LIGHT_ON, "turn on torch", "turn on the torch", "switch on the flashlight", "switch on torch", "turn on flash light", "flash light on", "light on", "flashlight on", "turn on the flashlight", "turn on flashlight", "turn the flashlight on", "torch on");
         add(Kind.LIGHT_OFF, "turn off torch", "turn off the torch", "switch off the flashlight", "switch off torch", "turn off flash light", "flash light off", "light off", "flashlight off", "turn off the flashlight", "turn off flashlight", "turn the flashlight off", "torch off");
         add(Kind.PLAY, "play", "play music", "resume", "resume music");
@@ -96,6 +98,7 @@ final class Command {
         if (s.startsWith("please ")) s = s.substring(7);
         if (s.endsWith(" please") && !s.startsWith("text ")) s = s.substring(0,s.length()-7);
         Kind exact = PHRASES.get(s);
+        if (exact == Kind.TALK) return new Command(exact,"",0,s);
         if (exact != null) return new Command(exact);
         if (s.startsWith("text ")) {
             String[] pieces = s.substring(5).split(" saying ", 2);

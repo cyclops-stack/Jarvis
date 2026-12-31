@@ -26,12 +26,12 @@ final class Speech {
     volatile float level;
     volatile long quietUntil;
 
-    private static File extract(Context context) throws IOException {
-        File dir = new File(context.getNoBackupFilesDir(), MODEL);
+    private static File extract(Context context,boolean hi) throws IOException {
+        File dir = new File(context.getNoBackupFilesDir(), hi ? "vosk-model-small-hi-0.22" : MODEL);
         File marker = new File(dir, "ready");
         if (marker.isFile()) return dir;
         byte[] buffer = new byte[65536];
-        try (ZipInputStream zip = new ZipInputStream(context.getAssets().open("english.zip"))) {
+        try (ZipInputStream zip = new ZipInputStream(context.getAssets().open(hi ? "hindi.zip" : "english.zip"))) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 if (entry.isDirectory()) continue;
@@ -56,6 +56,8 @@ final class Speech {
     volatile long lastSound;
     private volatile AudioRecord recording;
     private volatile boolean resetRequested;
+    private Recognizer unrestricted;
+    private boolean hi;
 
     void stop() {
         stopped = true;
@@ -63,6 +65,11 @@ final class Speech {
         if (current != null) {
             try { current.stop(); } catch (IllegalStateException ignored) {}
         }
+    }
+
+    void followUp() {
+        wake.followUp(SystemClock.elapsedRealtime());
+        resetRequested = true;
     }
 
     void tap() {
@@ -91,10 +98,14 @@ final class Speech {
         synchronized (MIC) {
             if (stopped) return "";
             LibVosk.vosk_set_log_level(-2);
-            try (Model model = new Model(extract(context).getAbsolutePath());
+            hi = grammar != null && MainActivity.prefs(context).getBoolean("hindi",false);
+            try (Model model = new Model(extract(context,false).getAbsolutePath());
+                 Model hindi = hi ? new Model(extract(context,true).getAbsolutePath()) : null;
+                 Recognizer openSpeech = grammar == null ? null : new Recognizer(hi ? hindi : model, RATE);
                  Recognizer rec = grammar == null ? new Recognizer(model, RATE)
                          : new Recognizer(model, RATE, new JSONArray(grammar).toString())) {
                 if (stopped) return "";
+                unrestricted = openSpeech;
                 rec.setWords(true);
                 boolean alternate = MainActivity.prefs(context).getBoolean("alternate", false);
                 int standard = MediaRecorder.AudioSource.MIC;
@@ -196,23 +207,43 @@ final class Speech {
         private final boolean once;
         private final short[] clip = new short[RATE * 16];
         private int count;
+        Decoder(Recognizer rec, Model model, Output output, boolean once, Recognizer openSpeech) {
+            this(rec,model,output,once);
+            unrestricted = openSpeech;
+        }
         Decoder(Recognizer rec, Model model, Output output, boolean once) {
             this.rec = rec;
             this.model = model;
             this.output = output;
             this.once = once;
         }
-        void reset() { rec.reset(); count = 0; }
+        private boolean freeMode;
+        void reset() {
+            rec.reset();
+            if (unrestricted != null) unrestricted.reset();
+            count = 0;
+        }
 
         String feed(short[] frame, int read, long now) throws Exception {
+            boolean free = unrestricted != null && wake.feedback(now) == VoiceWindow.Feedback.AWAKE;
+            if (free != freeMode) { reset(); freeMode = free; }
+            Recognizer active = free ? unrestricted : rec;
             System.arraycopy(frame, 0, clip, count, read);
             count += read;
-            boolean end = rec.acceptWaveForm(frame, read);
+            boolean end = active.acceptWaveForm(frame, read);
             boolean limit = count + RATE/10 > clip.length;
             if (!end && !limit) return null;
-            JSONObject result = new JSONObject(end ? rec.getResult() : rec.getFinalResult());
+            JSONObject result = new JSONObject(end ? active.getResult() : active.getFinalResult());
             String text = result.optString("text");
             if (once) return limit || !text.isEmpty() ? text : null;
+            if (free) {
+                count = 0;
+                if (!resetRequested && !stopped) {
+                    Command spoken = wake.free(text,now);
+                    if (spoken != null) output.command(spoken);
+                }
+                return null;
+            }
             JSONArray words = result.optJSONArray("result");
             int index = Command.wakeIndex(Command.normalize(text));
             double score = 0;
@@ -223,9 +254,9 @@ final class Speech {
             if (!stopped && index >= 0 && wake.feedback(now) == VoiceWindow.Feedback.AWAKE) output.woke();
             if (c != null && c.kind == Command.Kind.TEXT && !c.body.isEmpty()) {
                 // Dictation is data, never a second command.
-                try (Recognizer free = new Recognizer(model, RATE)) {
-                    free.acceptWaveForm(clip, count);
-                    String sentence = new JSONObject(free.getFinalResult()).optString("text");
+                try (Recognizer dictation = new Recognizer(model, RATE)) {
+                    dictation.acceptWaveForm(clip, count);
+                    String sentence = new JSONObject(dictation.getFinalResult()).optString("text");
                     int start = sentence.indexOf(" saying ");
                     String body = start < 0 ? "" : sentence.substring(start + 8).trim();
                     c = new Command(Command.Kind.TEXT, c.target, 0, body);

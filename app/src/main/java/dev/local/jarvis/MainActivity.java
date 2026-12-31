@@ -28,7 +28,7 @@ public final class MainActivity extends Activity {
     private int tab;
     private Artwork orb;
     private TextView title, caption, toggle, timer, badge, inputInfo, replyTest, voiceInfo;
-    private TextView setupState, setupToggle;
+    private TextView setupState, setupToggle, chatButton;
     private String badgeValue = "";
     private String setupMessage = "";
     private long nextVoiceCheck;
@@ -89,6 +89,7 @@ public final class MainActivity extends Activity {
         ui.post(tick);
     }
     @Override protected void onPause() {
+        if (Listener.live != null && Listener.live.chat != null && caption != null) caption.setText("");
         visible = false;
         if (Listener.live != null) Listener.live.leaveScreen();
         ui.removeCallbacks(tick);
@@ -100,6 +101,7 @@ public final class MainActivity extends Activity {
         else super.onBackPressed();
     }
     private void switchTo(int i) {
+        if (i != 0 && Listener.live != null) Listener.live.endChat();
         tab = i;
         render();
     }
@@ -191,6 +193,11 @@ public final class MainActivity extends Activity {
             }
         });
         add(page,replyTest,8);
+        chatButton = label("",15,MINT,true);
+        chatButton.setGravity(Gravity.CENTER);
+        chatButton.setMinHeight(dp(48));
+        press(chatButton,TILE,14,v -> chat());
+        add(page,chatButton,8);
         voiceInfo = label("",13,MUTED,false);
         voiceInfo.setGravity(Gravity.CENTER);
         add(page,voiceInfo,8);
@@ -217,6 +224,48 @@ public final class MainActivity extends Activity {
         press(info,TILE,16,v -> switchTo(2));
         add(page,info,8);
         note("Android checks your identity to unlock. Tap Setup for hands-free requests.",12);
+    }
+
+    private void chat() {
+        Listener l = Listener.live;
+        if (l == null || !l.ready) return;
+        if (l.chat != null) { l.endChat(); update(); return; }
+        EditText field = new EditText(this);
+        field.setHint("OpenAI API key");
+        field.setSingleLine();
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setSaveEnabled(false);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Online conversation")
+            .setMessage("Optional. While Jarvis is open and unlocked, questions after the beep and recent conversation text go to OpenAI. After a reply, the mic listens for a follow-up for 15 seconds. Anyone nearby can ask. API usage may cost money. The key stays in memory until you leave or end chat. No audio is uploaded.")
+            .setView(field).setNegativeButton("Cancel",null)
+            .setPositiveButton("Start chat",(d,w) -> {
+                String key = field.getText().toString().trim();
+                field.setText("");
+                if (key.isEmpty() || key.contains("\n") || key.contains("\r")) { toast("Enter a valid API key."); return; }
+                if (Listener.live == l && visible) {
+                    l.chat = new Chat(key);
+                    l.tapToSpeak();
+                    update();
+                }
+            }).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+    private void lockSetup() {
+        android.app.admin.DevicePolicyManager manager = getSystemService(android.app.admin.DevicePolicyManager.class);
+        if (manager == null) { toast("Device administration unavailable."); return; }
+        if (ScreenLock.enabled(this)) {
+            manager.removeActiveAdmin(ScreenLock.component(this));
+            toast("Turning off voice lock.");
+            ui.postDelayed(this::render,800);
+            return;
+        }
+        try {
+            startActivity(new Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN,ScreenLock.component(this))
+                .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,"Allows Jarvis to lock the screen when asked. Anyone nearby can trigger it. Disable this before uninstalling."));
+        } catch (RuntimeException e) { toast("Screen lock control unavailable on this phone."); }
     }
 
     private void stop() {
@@ -258,12 +307,15 @@ public final class MainActivity extends Activity {
             toggle.setTextColor(on ? MINT : ON_MINT);
             press(toggle,on ? 0xff163934 : MINT,16,v -> { if (Listener.live == null) start(); else stop(); });
         }
-        String msg = armed ? "Say “what time is it?” or another command." : Listener.status;
-        if (msg.isEmpty()) msg = ready ? "Try “Jarvis, what time is it?” or say “Jarvis” and wait for the beep."
+        String msg = armed ? (l.hindiMode() ? "अब बोलिए। जैसे, समय बताओ।" : "Ask a question or say a command.") : Listener.status;
+        if (armed && l.chat != null && !Listener.status.isEmpty()) msg = Listener.status;
+        if (msg.isEmpty()) msg = ready ? "Say “Jarvis, wake up”, wait for the beep, then speak. Choose English or हिन्दी in Setup."
                 : on ? "Loading the English speech model on your phone."
                 : "While listening, anyone nearby can give commands, even when the screen is locked.";
         change(caption,msg);
         inputInfo.setVisibility((ready && !armed) || issue ? View.VISIBLE : View.GONE);
+        chatButton.setVisibility(ready ? View.VISIBLE : View.GONE);
+        if (ready) change(chatButton,l.chat == null ? "Online chat  ·  Optional" : "End online chat");
         replyTest.setVisibility(ready ? View.VISIBLE : View.GONE);
         voiceInfo.setVisibility(ready ? View.VISIBLE : View.GONE);
         if (ready) {
@@ -306,7 +358,9 @@ public final class MainActivity extends Activity {
         add(page,card,10);
     }
     private void commands() {
-        note("Speak in English. Say the full phrase, or say “Jarvis” and give one command within eight seconds of the beep.",15);
+        note("Speak in English. Say the full phrase, or say “Jarvis” and give one command within fifteen seconds of the beep.",15);
+        card("“Jarvis, wake up”","Wait for the beep. Say “how are you?” or choose हिन्दी in Setup and say “समय बताओ”. For open questions, start Online chat and wait for Speak now. Say Jarvis again after a pause.",null,null);
+        card("“Jarvis, lock my phone”","Requires optional Screen lock permission in Setup.",null,null);
         section("While locked");
         card("“Jarvis, flashlight on”","Also try “flashlight off”. Allow camera access in Setup first.",null,null);
         card("“Jarvis, play music”","Pause music · Next track · Previous track\nVolume up · Volume down\nControls a compatible media player.",null,null);
@@ -348,7 +402,16 @@ public final class MainActivity extends Activity {
                 selected ? "Manage" : "Set up", this::chooseAssistant);
         if (!setupMessage.isEmpty() && !selected) note(setupMessage,10);
         note("Android handles authentication. Anyone nearby can trigger voice commands.",12);
+        card("Screen lock","Optional device administrator permission for “lock my phone”. Anyone nearby can lock it. Turn off here before uninstalling.",
+            ScreenLock.enabled(this) ? "Disable" : "Enable",this::lockSetup);
         section("Voice & flashlight");
+        boolean hi = prefs(this).getBoolean("hindi",false);
+        card("Language",hi ? "Say Jarvis, wait for the beep, then speak Hindi. Try “समय बताओ”. Tap to switch to English." :
+            "After the beep, speak English. Tap here for Hindi. The wake word stays Jarvis.",hi ? "हिन्दी" : "English", () -> {
+            prefs(this).edit().putBoolean("hindi",!hi).apply();
+            if (Listener.live != null) { Listener.live.endChat(); Listener.live.restartAudio(); }
+            render();
+        });
         boolean alt = prefs(this).getBoolean("alternate",false);
         card("Microphone input", alt ? "Voice recognition input. Tap to switch back to the standard microphone."
                 : "Standard microphone. If Jarvis hears nothing, tap to try the voice recognition input.",
@@ -359,7 +422,7 @@ public final class MainActivity extends Activity {
                     toast("Microphone input changed.");
                 });
         boolean voice = prefs(this).getBoolean("voice",true);
-        card("Spoken replies","Uses an installed offline English system voice.",voice ? "On" : "Off", () -> {
+        card("Spoken replies","Prefers an offline British English voice. Install a Hindi voice for Hindi replies.",voice ? "On" : "Off", () -> {
             prefs(this).edit().putBoolean("voice",!voice).apply();
             render();
         });
@@ -382,10 +445,10 @@ public final class MainActivity extends Activity {
         }
         if (Listener.live != null) note("Adding a name refreshes the microphone automatically.",10);
         section("Privacy & battery");
-        note("The microphone stays active until you stop listening. Audio is processed on this phone and discarded. Listening with the screen off uses extra battery. Android may stop the service to save power.",10);
+        note("The microphone stays active until you stop listening. Audio stays on this phone. Optional online chat sends questions and recent conversation text to OpenAI. Listening with the screen off uses extra battery. Android may stop the service to save power.",10);
         card("App permissions","Manage microphone, camera and notification access.","Open",this::appSettings);
         note("On HyperOS, if the mic stops after locking, check Jarvis → Battery saver in App info. Allow background use if you want to keep listening.",12);
-        note("Jarvis 1.1   ·   English speech runs on this phone",22);
+        note("Jarvis 1.1.1   ·   English and हिन्दी",22);
     }
     private void trySettings(String... actions) {
         for (String action : actions) {

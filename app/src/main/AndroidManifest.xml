@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.jarvis"
-    android:versionCode="2" android:versionName="1.1">
+    android:versionCode="3" android:versionName="1.1.1">
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.CAMERA"/>
@@ -19,6 +20,10 @@
     <application android:allowBackup="false" android:label="Jarvis" android:theme="@style/App"
         android:icon="@drawable/logo" android:roundIcon="@drawable/logo" android:extractNativeLibs="true"
         android:usesCleartextTraffic="false" android:supportsRtl="true">
+        <receiver android:name=".ScreenLock" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN" android:label="Jarvis screen lock">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/lock_policy"/>
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter>
+        </receiver>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

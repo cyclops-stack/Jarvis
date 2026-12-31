@@ -1,4 +1,4 @@
-Vosk Android 0.3.75 and vosk-model-small-en-us-0.15
+Vosk Android 0.3.75 , vosk-model-small-en-us-0.15 and vosk-model-small-hi-0.22
 Copyright Alpha Cephei Inc., licensed under Apache License 2.0.
 https://alphacephei.com/vosk/
 https://alphacephei.com/vosk/models

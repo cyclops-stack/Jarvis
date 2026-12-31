@@ -26,6 +26,59 @@ public final class Listener extends Service {
     private PowerManager.WakeLock cpu;
     private TextToSpeech tts;
     private boolean voiceReady;
+    private Voice english, hindi;
+    Chat chat;
+    private boolean privateReply;
+    private final Runnable followUp = () -> {
+        if (chat != null && !chat.busy && unlocked() && speech != null && !speech.stopped)
+            speech.followUp();
+    };
+    boolean hindiMode() { return MainActivity.prefs(this).getBoolean("hindi",false); }
+    private boolean unlocked() {
+        KeyguardManager k = getSystemService(KeyguardManager.class);
+        return MainActivity.visible && !k.isDeviceLocked() && !k.isKeyguardLocked();
+    }
+    void endChat() {
+        if (chat != null) {
+            ui.removeCallbacks(followUp);
+            if (speech != null) speech.wake.clear();
+            chat.close();
+            chat = null;
+            status = "";
+            if (privateReply && tts != null) {
+                try { tts.stop(); } catch (RuntimeException ignored) {}
+            }
+            if (privateReply && speech != null) speech.quietUntil = SystemClock.elapsedRealtime()+200;
+            privateReply = false;
+        }
+    }
+    private void talk(String question) {
+        boolean hi = hindiMode();
+        String local = Conversation.local(question,hi);
+        Chat session = chat;
+        if (session != null && question.matches("end chat|stop chat|चैट बंद करो")) { endChat(); return; }
+        if (local != null && session == null) { reply(local); return; }
+        if (session == null || !unlocked()) {
+            reply(hi ? "इस सवाल के लिए जार्विस में ऑनलाइन चैट खोलें।" : "For an open question, enable Online chat on the Voice screen.");
+            return;
+        }
+        if (session.busy) return;
+        session.busy = true;
+        status = hi ? "सोच रहा हूँ…" : "Thinking…";
+        new Thread(() -> {
+            String result;
+            try { result = session.ask(question,hi); }
+            catch (Exception e) { result = hi ? "कनेक्शन या एपीआई कुंजी जांचें।" : "Chat unavailable. Check your connection, API key and billing."; }
+            String answer = result;
+            ui.post(() -> {
+                session.busy = false;
+                if (chat != session || live != this || !unlocked()) return;
+                status = answer;
+                speak(answer,true);
+                if (speech.quietUntil <= SystemClock.elapsedRealtime()) ui.postDelayed(followUp,350);
+            });
+        },"Chat").start();
+    }
     private boolean speechChecked;
     private ToneGenerator cue;
     private long utterance;
@@ -91,6 +144,7 @@ public final class Listener extends Service {
     }
 
     void tapToSpeak() {
+        ui.removeCallbacks(followUp);
         if (!ready) return;
         if (tts != null && voiceReady) {
             try { tts.stop(); } catch (RuntimeException e) { voiceReady = false; }
@@ -101,12 +155,13 @@ public final class Listener extends Service {
         speech.tap();
     }
 
-    void leaveScreen() { if (speech != null) speech.wake.leaveScreen(); }
+    void leaveScreen() { endChat(); if (speech != null) speech.wake.leaveScreen(); }
 
     String voiceState() {
         if (!MainActivity.prefs(this).getBoolean("voice",true)) return "Spoken replies are off.";
+        if (hindiMode() && hindi == null && speechChecked) return "Install an offline Hindi voice in System voice.";
         if (voiceReady) return getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC) == 0
-                ? "Media volume is muted." : "English voice ready.";
+                ? "Media volume is muted." : hindiMode() ? "हिन्दी आवाज़ तैयार है।" : "English voice ready.";
         if (!speechChecked) return "Checking the English voice…";
         return "No offline English voice. Install one in Text-to-speech settings.";
     }
@@ -212,20 +267,24 @@ public final class Listener extends Service {
                     }
                     private void finish(String id) {
                         ui.post(() -> {
-                            if (live == Listener.this && speech != null && Long.toString(utterance).equals(id))
+                            if (live == Listener.this && speech != null && Long.toString(utterance).equals(id)) {
                                 speech.quietUntil = SystemClock.elapsedRealtime() + 160;
+                                if (privateReply && chat != null) ui.postDelayed(followUp,300);
+                            }
                         });
                     }
                 });
                 Set<Voice> voices = tts.getVoices();
                 if (voices == null) return;
-                Voice selected = null;
+                tts.setPitch(0.91f);
+                tts.setSpeechRate(0.97f);
                 for (Voice v : voices) {
-                    if (!"en".equals(v.getLocale().getLanguage()) || v.isNetworkConnectionRequired()
+                    if (v.isNetworkConnectionRequired()
                             || (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) continue;
-                    selected = v;
-                    if (Locale.US.equals(v.getLocale())) break;
+                    if (v.getLocale().getLanguage().equals("hi")) hindi = v;
+                    if (v.getLocale().getLanguage().equals("en") && (english == null || Locale.UK.equals(v.getLocale()))) english = v;
                 }
+                Voice selected = hindiMode() && hindi != null ? hindi : english;
                 if (selected != null) voiceReady = tts.setVoice(selected) == TextToSpeech.SUCCESS;
             } catch (RuntimeException ignored) { voiceReady = false; }
         }));
@@ -235,10 +294,18 @@ public final class Listener extends Service {
         // Only generic responses go to this public notification, never a name or message.
         publicReply = text;
         refresh();
-        if (voiceReady && MainActivity.prefs(this).getBoolean("voice", true)) {
+        speak(text,false);
+    }
+    private void speak(String text,boolean confidential) {
+        ui.removeCallbacks(followUp);
+        privateReply = confidential;
+        Voice selected = Conversation.hindi(text) ? hindi : english;
+        if (selected != null && tts != null && MainActivity.prefs(this).getBoolean("voice", true)) {
             try {
+                voiceReady = tts.setVoice(selected) == TextToSpeech.SUCCESS;
+                if (!voiceReady) return;
                 if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, Long.toString(++utterance)) == TextToSpeech.SUCCESS)
-                    speech.quietUntil = SystemClock.elapsedRealtime() + Math.min(6000, 1100 + 65L * text.length());
+                    speech.quietUntil = SystemClock.elapsedRealtime() + Math.min(120000, 1600 + 100L * text.length());
                 else voiceReady = false;
             } catch (RuntimeException ignored) { voiceReady = false; }
         }
@@ -275,6 +342,13 @@ public final class Listener extends Service {
         if (c.needsUnlock()) { request(c); return; }
         try {
             switch (c.kind) {
+                case TALK: talk(c.body); break;
+                case LOCK:
+                    if (!ScreenLock.enabled(this)) { reply("Enable Screen lock in Setup first."); break; }
+                    endChat();
+                    ScreenLock.lock(this);
+                    status = "Lock requested.";
+                    break;
                 case LIGHT_ON: light(true); break;
                 case LIGHT_OFF: light(false); break;
                 case PLAY: media(KeyEvent.KEYCODE_MEDIA_PLAY, "Play"); break;
@@ -288,10 +362,10 @@ public final class Listener extends Service {
                     status = "Media volume " + audio.getStreamVolume(AudioManager.STREAM_MUSIC) + " of "
                             + audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) + ".";
                     break;
-                case TIME: reply("It’s " + DateFormat.getTimeInstance(DateFormat.SHORT, Locale.US).format(new Date()) + "."); break;
+                case TIME: reply((hindiMode() ? "अभी समय है " : "It’s ") + DateFormat.getTimeInstance(DateFormat.SHORT, Locale.US).format(new Date()) + "."); break;
                 case BATTERY:
                     int charge = getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-                    reply(charge >= 0 && charge <= 100 ? "Battery at " + charge + " percent." : "Battery level unavailable.");
+                    reply(charge >= 0 && charge <= 100 ? (hindiMode() ? "बैटरी " + charge + " प्रतिशत है।" : "Battery at " + charge + " percent.") : "Battery level unavailable.");
                     break;
                 case TIMER:
                     if (timerEnd > 0) { reply("Cancel the current timer first."); break; }
@@ -382,6 +456,7 @@ public final class Listener extends Service {
     }
     @Override public void onDestroy() {
         if (live == this) {
+            endChat();
             live = null;
             if (speech != null) speech.stop();
             if (cue != null) cue.release();

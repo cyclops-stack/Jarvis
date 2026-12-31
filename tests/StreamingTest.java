@@ -34,6 +34,7 @@ public final class StreamingTest {
         List<String> grammar = Command.grammar(Arrays.asList("camera","settings","maps","you tube","app","phone"),
                 Arrays.asList("alex", "dad"));
         try (Model model = new Model("vosk-model-small-en-us-0.15");
+             Recognizer free = new Recognizer(model,16000);
              Recognizer rec = new Recognizer(model, 16000, new JSONArray(grammar).toString())) {
             Speech speech = new Speech();
             rec.setWords(true);
@@ -41,7 +42,7 @@ public final class StreamingTest {
                 public void ready() {}
                 public void command(Command c) { commands.add(c.kind); }
                 public void woke() { cues++; }
-            }, false);
+            }, false, free);
             play(decoder, "direct", Command.Kind.TIME);
             play(decoder, "wake", null);
             play(decoder, "time", Command.Kind.TIME);
@@ -53,7 +54,9 @@ public final class StreamingTest {
             play(decoder, "unlock", Command.Kind.UNLOCK);
             play(decoder, "status", Command.Kind.BATTERY);
             play(decoder, "stop", Command.Kind.STOP);
-            if (cues != 2) throw new AssertionError("Expected two wake cues, got " + cues);
+            play(decoder, "wakeUp", null);
+            play(decoder, "question", Command.Kind.TALK);
+            if (cues != 3) throw new AssertionError("Expected three wake cues, got " + cues);
         }
     }
 }
