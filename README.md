@@ -2,19 +2,31 @@
 
 Jarvis recognizes a set of spoken English commands locally. It works on Android 9 and later. This is a personal, locally signed APK. It does not need a cloud account, subscription or internet permission.
 
-[Download Jarvis 1.0 for Android](https://github.com/cyclops-stack/Jarvis/raw/refs/heads/version-one/releases/v1.0/Jarvis.apk) · [Release notes](https://github.com/cyclops-stack/Jarvis/releases/tag/v1.0) · [SHA-256 checksum](releases/v1.0/SHA256SUMS)
+[Download Jarvis 1.1 for Android](https://github.com/cyclops-stack/Jarvis/raw/refs/heads/version-one/releases/v1.1/Jarvis.apk) · [Release notes](https://github.com/cyclops-stack/Jarvis/releases/tag/v1.1) · [SHA-256 checksum](releases/v1.1/SHA256SUMS)
 
-## Get started
+## Install or update
 
-1. Open **Jarvis.apk** on your phone. This build is distributed outside Google Play. Only install APKs from a source you trust. Keep Play Protect enabled.
-2. In **Setup**, choose the options you want before starting the microphone.
-   - **Hands-free requests** lets you choose Jarvis as Android’s default digital assistant. This replaces your current assistant and can affect system voice input. You can change it back in Android Settings under Apps → Default apps → Digital assistant. Android 9 may call this menu Assist & voice input. You can keep your existing assistant and use Jarvis’s notification when Android restricts background app launches.
-   - **Flashlight** needs camera permission. The app uses the torch switch and takes no photos.
-   - **Add a contact** lets you select one number and give it a short English voice name. Only those shortcuts are stored, in private app storage. Use distinct names and check the phone number. You can remove shortcuts here.
-   - **Spoken replies** uses an English offline voice from your phone’s text-to-speech engine. If the phone has no offline English voice, try installing one in Android’s text-to-speech settings. The app also displays status text.
-3. Tap **Voice → Start listening**. Allow the microphone and notifications. Wait for **Listening for “Jarvis”**. The first start unpacks the speech model. Allow about 200 MB of free space for the download, installation and model.
-4. Say **“Jarvis, what time is it?”** in one phrase. Then lock the phone and try **“Jarvis, unlock my phone.”** Keep the phone close enough to hear you.
-5. Say **“Jarvis, stop listening”** or use the notification or app to stop. Start listening again after a reboot or after adding new contact names, apps or camera access.
+Open **Jarvis.apk** and choose **Update** if you already have version 1.0. You can leave the existing installation in place. This build is distributed outside Google Play. Keep Play Protect enabled. Allow about 200 MB of free space for the download, installation and English speech model.
+
+## First voice check
+
+1. Tap **Start listening** in Voice or Setup. Allow microphone access and notifications. Keep the app open while it loads the model. The badge changes from **Mic off** to **Starting** and then **Listening**.
+2. Tap **Test reply**. Check that the time appears. This tests the response and speaker separately from the microphone.
+3. Say **“Jarvis, what time is it?”** in English. You can also say **“Jarvis”**, wait for the beep and give one command within eight seconds.
+4. If Jarvis misses the wake word, tap the large waveform. When **Speak now** appears, say **“time”** without the wake word. The tap applies to one command while Voice is visible.
+5. Say **“Jarvis, stop listening”** or use the notification or app to stop. Start listening again after a reboot or after installing new apps.
+
+## Setup on HyperOS and other Android phones
+
+You can use voice commands without replacing your current assistant. **Hands-free requests** is optional. It helps Android bring up the unlock screen when Jarvis is running in the background.
+
+[Setup screen](docs/setup-1.1.png) · [Hands-free guide](docs/hands-free-1.1.png) · [After choosing Jarvis](docs/assistant-selected-1.1.png)
+
+- In **Setup → Hands-free requests**, tap **Default apps**. Look for **Digital assistant app** or **Assist & voice input**, then select **Jarvis**. If this menu is unavailable, try **Voice input** in the same dialog. You can restore your previous assistant in Android Settings.
+- Android may show a standard warning about screen contents. Jarvis does not need access to screen text or screenshots. If your phone offers those switches, you can leave them off.
+- On HyperOS, search Settings for **Default apps**. Some versions also expose it under **Apps → Manage apps → ⋮ → Other settings → Default apps**. Menu names vary. If Jarvis is absent from the list, keep your current assistant and use **Continue with Jarvis** in notifications.
+- **Flashlight** needs camera permission. The app uses the torch switch and takes no photos. Restart listening after changing this permission.
+- **Add a contact** stores only the selected name and phone number in private app storage. Adding a shortcut updates the recognizer automatically. Check the number before calling or sending a message.
 
 ## What happens at the lock screen
 
@@ -26,7 +38,7 @@ Some phones restrict waking the display from background apps. If nothing opens, 
 
 ## Voice commands
 
-Start every phrase with **Jarvis**.
+Start each phrase with **Jarvis**, or give one command when **Speak now** is displayed.
 
 | Say | What happens |
 | --- | --- |
@@ -46,9 +58,11 @@ Timers depend on the listening service. They end if Android stops the app or the
 
 ## Troubleshooting
 
-- **No response** — Check the ongoing notification and Android’s microphone privacy switch. Speak in one phrase with a clear pause afterward. Wait for a spoken reply to finish before trying another command. Other recording apps and calls can take over the microphone.
-- **Missed app or contact** — The small English model has a limited vocabulary. Try a distinct, common English name such as Alex and restart listening. Names, accents and background noise affect accuracy.
-- **Phone sleeps** — Some manufacturers stop microphone services to reduce battery usage. Reopen the app and press Start listening if the notification disappears. A device or work-profile policy can also limit background operation.
+- **Mic issue or no sound** — Check the phone’s microphone privacy toggle, close other recording apps and end active calls. Tap **Setup → Microphone input** to switch between Standard and Alternate. The microphone restarts automatically. Speak near the phone and check for movement in the waveform.
+- **Time appears but nothing is spoken** — Turn up media volume, check Bluetooth audio routing and enable **Setup → Spoken replies**. Open **Setup → System voice**, install an English voice that works offline, then restart listening. Jarvis displays written replies even if speech output is unavailable.
+- **The microphone detects speech but misses Jarvis** — Tap the waveform and say “battery level”. Use short English phrases and wait for the previous reply to end.
+- **Missed app or contact** — The small English model has a limited vocabulary. Try a distinct, common English name such as Alex. Names, accents and background noise affect accuracy.
+- **Phone sleeps** — Some manufacturers stop microphone services to reduce battery usage. On HyperOS, check Jarvis → Battery saver in App info if listening stops after locking. Allowing background use can increase battery drain. Reopen the app and press Start listening if the notification disappears. A device or work-profile policy can also limit background operation.
 - **Change access or uninstall** — Open Android Settings → Apps → Jarvis. Uninstalling deletes local shortcuts and the offline model. You can also restore your preferred digital assistant in Default apps.
 
 ## Build from source

@@ -31,16 +31,16 @@ final class Command {
         "(?:(?:set |start )?(?:a )?timer (?:for )?|(?:set |start )(?:a )?)([a-z0-9 ]+) (seconds?|minutes?|hours?)(?: timer)?");
     static {
         add(Kind.UNLOCK, "unlock", "unlock phone", "unlock my phone", "unlock the phone", "wake up", "wake my phone");
-        add(Kind.LIGHT_ON, "flashlight on", "turn on the flashlight", "turn on flashlight", "turn the flashlight on", "torch on");
-        add(Kind.LIGHT_OFF, "flashlight off", "turn off the flashlight", "turn off flashlight", "turn the flashlight off", "torch off");
+        add(Kind.LIGHT_ON, "turn on torch", "turn on the torch", "switch on the flashlight", "switch on torch", "turn on flash light", "flash light on", "light on", "flashlight on", "turn on the flashlight", "turn on flashlight", "turn the flashlight on", "torch on");
+        add(Kind.LIGHT_OFF, "turn off torch", "turn off the torch", "switch off the flashlight", "switch off torch", "turn off flash light", "flash light off", "light off", "flashlight off", "turn off the flashlight", "turn off flashlight", "turn the flashlight off", "torch off");
         add(Kind.PLAY, "play", "play music", "resume", "resume music");
         add(Kind.PAUSE, "pause", "pause music", "stop music");
         add(Kind.NEXT, "next", "next song", "next track", "skip song");
         add(Kind.PREVIOUS, "previous", "previous song", "previous track");
         add(Kind.LOUDER, "volume up", "turn it up", "increase volume");
         add(Kind.QUIETER, "volume down", "turn it down", "decrease volume");
-        add(Kind.TIME, "what time is it", "tell me the time", "time");
-        add(Kind.BATTERY, "battery", "battery level", "check battery", "how much battery is left");
+        add(Kind.TIME, "tell me time", "what is the time", "what is the time now", "what time is it now", "what is the current time", "current time", "what's the time", "what time is it", "tell me the time", "time");
+        add(Kind.BATTERY, "battery status", "battery percentage", "what is my battery level", "battery", "battery level", "check battery", "how much battery is left");
         add(Kind.CANCEL_TIMER, "cancel timer", "cancel the timer", "stop timer", "stop the timer");
         add(Kind.TIMER_LEFT, "time left", "how much time is left", "check timer");
         add(Kind.STOP, "stop listening");
@@ -53,7 +53,10 @@ final class Command {
     static List<String> grammar(Collection<String> apps, Collection<String> contacts) {
         List<String> list = new ArrayList<>();
         list.add("[unk]");
-        list.add("hey jarvis");
+        for (String greeting : GREETINGS) list.add(greeting + " jarvis");
+        list.add("jarvis");
+        list.add("jarvis please help");
+        list.add("jarvis open camera");
         for (String phrase : PHRASES.keySet()) list.add("jarvis " + phrase);
         for (String unit : new String[]{"second", "minute", "hour"}) {
             list.add("jarvis set a timer for one " + unit);
@@ -73,14 +76,25 @@ final class Command {
         }
         return list;
     }
+    private static final String[] GREETINGS = {"hey","hi","hello","okay","ok"};
+    static int wakeIndex(String normalized) {
+        if (normalized.equals("jarvis") || normalized.startsWith("jarvis ")) return 0;
+        for (String word : GREETINGS) {
+            String wake = word + " jarvis";
+            if (normalized.equals(wake) || normalized.startsWith(wake + " ")) return 1;
+        }
+        return -1;
+    }
     static String normalize(String text) {
-        return text.toLowerCase(Locale.US).replaceAll("[^a-z0-9'\\[\\]]+", " ").trim();
+        return text.toLowerCase(Locale.US).replace("’", "'").replaceAll("[^a-z0-9'\\[\\]]+", " ").trim();
     }
     static Command parse(String speech) {
         String s = normalize(speech);
-        if (s.startsWith("hey ")) s = s.substring(4);
-        if (!s.startsWith("jarvis ")) return null;
-        s = s.substring(7);
+        if (wakeIndex(s) < 0) return null;
+        s = s.substring(s.indexOf("jarvis") + 6).trim();
+        if (s.isEmpty()) return null;
+        if (s.startsWith("please ")) s = s.substring(7);
+        if (s.endsWith(" please") && !s.startsWith("text ")) s = s.substring(0,s.length()-7);
         Kind exact = PHRASES.get(s);
         if (exact != null) return new Command(exact);
         if (s.startsWith("text ")) {

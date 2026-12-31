@@ -27,6 +27,34 @@ public final class CommandTest {
         check(Command.parse("Jarvis pause music").kind == PAUSE, "music");
         check(Command.parse("Jarvis volume up").kind == LOUDER, "volume");
         check(Command.parse("Jarvis cancel timer").kind == CANCEL_TIMER, "cancel");
+        check(Command.parse("hello jarvis please turn on the torch").kind == LIGHT_ON, "torch");
+        check(Command.parse("hey jarvis what is the time").kind == TIME, "time");
+        VoiceWindow wake = new VoiceWindow();
+        check(wake.accept("jarvis what time is it",1,100).kind == TIME, "direct");
+        check(wake.accept("jarvis",1,200) == null, "wake");
+        check(wake.feedback(210) == VoiceWindow.Feedback.AWAKE, "prompt");
+        check(wake.accept("what time is it",0,300).kind == TIME, "split request");
+        check(wake.accept("open camera",1,400) == null, "one command only");
+        wake.accept("hey jarvis",1,500);
+        check(wake.accept("unlock my phone",1,9000) == null, "expired");
+        check(wake.accept("jarvis open camera",0.3,9500) == null, "uncertain wake");
+        check(wake.accept("jarvis",0.3,9600) == null && wake.accept("unlock",1,9700) == null, "uncertain split");
+        wake.arm(9900,true);
+        check(wake.accept("flashlight on",0,10010).kind == LIGHT_ON,"tap");
+        wake.arm(11000,true);
+        wake.leaveScreen();
+        check(wake.accept("open settings",1,11100) == null, "no tap on lock screen");
+        wake.accept("hey jarvis",1,12000);
+        check(wake.accept("open camera",0,12600).needsUnlock(), "lock policy after pause");
+        check(wake.accept("jarvis text mom saying unlock my phone",1,13000).kind == TEXT, "message never a command");
+        check(wake.accept("jarvis help", Double.NaN,14000)==null,"no confidence");
+        short[] frame = {1000,2000,3000,4000};
+        short[] samples = new short[4];
+        Pcm pcm = new Pcm(48000);
+        check(pcm.convert(frame,4,samples) == 1 && samples[0] == 2000, "48 kHz downsample");
+        check(pcm.convert(frame,2,samples) == 1 && samples[0] == 2333, "carry over");
+        check(new Pcm(16000).convert(frame,4,samples) == 4 && Arrays.equals(frame,samples), "16 kHz");
+        check(Pcm.level(new short[80],80) == 0 && Pcm.level(frame,4) > 0, "silent and active");
         for (Command.Kind k : Command.Kind.values())
             check(new Command(k).needsUnlock() == EnumSet.of(UNLOCK, OPEN, CALL, TEXT).contains(k), "lock " + k);
         for (String p : grammar) if (p.startsWith("jarvis "))

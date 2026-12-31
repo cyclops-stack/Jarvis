@@ -19,13 +19,16 @@ public final class Listener extends Service {
     static String status = "";
     private static int sequence;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final Speech speech = new Speech();
+    private volatile Speech speech;
     private final Runnable expire = this::clearPending;
     private final Runnable alarm = this::alarm;
     private NotificationManager notifications;
     private PowerManager.WakeLock cpu;
     private TextToSpeech tts;
     private boolean voiceReady;
+    private boolean speechChecked;
+    private ToneGenerator cue;
+    private long utterance;
     private boolean authenticating;
     private String publicReply;
     private String torch;
@@ -52,12 +55,17 @@ public final class Listener extends Service {
             if (Build.VERSION.SDK_INT >= 30) {
                 int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
                 if (canUseTorch()) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
-                startForeground(SERVICE_ID, foreground(), types);
+                try {
+                    startForeground(SERVICE_ID, foreground(), types);
+                } catch (SecurityException cameraDenied) {
+                    if ((types & ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) == 0) throw cameraDenied;
+                    startForeground(SERVICE_ID,foreground(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                }
             } else startForeground(SERVICE_ID, foreground());
             cpu = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Jarvis:Voice");
             cpu.acquire(); // Lifetime is explicitly tied to the user-controlled listening session.
-            configureVoice();
-            new Thread(this::run, "LocalCommands").start();
+            try { configureVoice(); } catch (RuntimeException ignored) { speechChecked = true; }
+            restartAudio();
         } catch (RuntimeException e) {
             status = "Couldn’t start. Check microphone access and try again.";
             stopSelf();
@@ -65,29 +73,101 @@ public final class Listener extends Service {
         return START_NOT_STICKY;
     }
 
-    private void run() {
+    void restartAudio() {
+        if (speech != null) speech.stop();
+        ready = false;
+        status = "";
+        publicReply = null;
+        Speech next = new Speech();
+        speech = next;
+        next.quietUntil = SystemClock.elapsedRealtime();
+        refresh();
+        new Thread(() -> run(next), "LocalCommands").start();
+    }
+
+    void timeTest() {
+        speech.wake.clear();
+        execute(new Command(Command.Kind.TIME));
+    }
+
+    void tapToSpeak() {
+        if (!ready) return;
+        if (tts != null && voiceReady) {
+            try { tts.stop(); } catch (RuntimeException e) { voiceReady = false; }
+        }
+        utterance++;
+        speech.quietUntil = 0;
+        status = "";
+        speech.tap();
+    }
+
+    void leaveScreen() { if (speech != null) speech.wake.leaveScreen(); }
+
+    String voiceState() {
+        if (!MainActivity.prefs(this).getBoolean("voice",true)) return "Spoken replies are off.";
+        if (voiceReady) return getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+                ? "Media volume is muted." : "English voice ready.";
+        if (!speechChecked) return "Checking the English voice…";
+        return "No offline English voice. Install one in Text-to-speech settings.";
+    }
+
+    String inputIssue() { return speech == null ? null : speech.problem; }
+    VoiceWindow.Feedback feedback() {
+        return ready ? speech.wake.feedback(SystemClock.elapsedRealtime()) : VoiceWindow.Feedback.NONE;
+    }
+    String inputState() {
+        if (!ready) return "Loading English speech recognition…";
+        if (inputIssue() != null) return inputIssue();
+        long now = SystemClock.elapsedRealtime();
+        if (speech.quietUntil > now) return "Speaking…";
+        switch (feedback()) {
+            case AWAKE: return "Say one command now, like “what time is it?”";
+            case MATCHED: return "Command recognized";
+            case UNKNOWN: return "I heard you but didn’t match that command. Try “battery level”.";
+            case MISSED_WAKE: return "I heard speech but missed “Jarvis”. Tap the waveform and say “time”.";
+            case TIMED_OUT: return "No command heard. Say “Jarvis” again or tap the waveform.";
+            default:
+                return now - speech.lastSound < 1300 ? "Microphone picking up sound" : "Tap the waveform to speak without “Jarvis”.";
+        }
+    }
+
+    private void run(Speech engine) {
         try {
             Directory index = new Directory(this);
             List<String> grammar = Command.grammar(index.apps.keySet(), Directory.people(this).getAll().keySet());
-            speech.listen(this, grammar, new Speech.Output() {
+            engine.listen(this, grammar, new Speech.Output() {
                 public void ready() {
                     ui.post(() -> {
-                        if (live != Listener.this) return;
+                        if (live != Listener.this || speech != engine) return;
                         directory = index;
                         ready = true;
                         refresh();
                     });
                 }
+                public void woke() {
+                    ui.post(() -> {
+                        if (live != Listener.this || speech != engine) return;
+                        status = "";
+                        try {
+                            if (cue == null) cue = new ToneGenerator(AudioManager.STREAM_MUSIC,45);
+                            cue.startTone(ToneGenerator.TONE_PROP_BEEP,90);
+                        } catch (RuntimeException ignored) {}
+                    });
+                }
                 public void command(Command c) {
                     ui.post(() -> {
-                        if (live == Listener.this) execute(c);
+                        if (live == Listener.this && speech == engine) execute(c);
                     });
                 }
             });
         } catch (Exception | LinkageError e) {
             ui.post(() -> {
-                if (live != this) return;
-                status = "Voice stopped. Check free space and microphone access, then retry.";
+                if (live != this || speech != engine) return;
+                if (e instanceof SecurityException) status = "Allow microphone access in Setup → App permissions.";
+                else if (e instanceof LinkageError) status = "The speech library failed to load. Reinstall the full APK.";
+                else if (e.getMessage() != null && e.getMessage().contains("Microphone"))
+                    status = "Microphone unavailable. End calls or other recordings and try the other input in Setup.";
+                else status = "Speech model unavailable. Check storage and restart listening.";
                 stopSelf();
             });
         }
@@ -115,17 +195,39 @@ public final class Listener extends Service {
 
     private void configureVoice() {
         tts = new TextToSpeech(this, result -> ui.post(() -> {
-            if (live != this || result != TextToSpeech.SUCCESS || tts == null) return;
-            Set<Voice> voices = tts.getVoices();
-            if (voices == null) return;
-            Voice selected = null;
-            for (Voice v : voices) {
-                if (!"en".equals(v.getLocale().getLanguage()) || v.isNetworkConnectionRequired()
-                        || (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) continue;
-                selected = v;
-                if (Locale.US.equals(v.getLocale())) break;
-            }
-            if (selected != null) voiceReady = tts.setVoice(selected) == TextToSpeech.SUCCESS;
+            if (live != this) return;
+            speechChecked = true;
+            if (result != TextToSpeech.SUCCESS || tts == null) return;
+            try {
+                tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    public void onStart(String id) {}
+                    public void onDone(String id) { finish(id); }
+                    public void onError(String id) {
+                        finish(id);
+                        ui.post(() -> {
+                            if (Long.toString(utterance).equals(id)) voiceReady = false;
+                        });
+                    }
+                    private void finish(String id) {
+                        ui.post(() -> {
+                            if (live == Listener.this && speech != null && Long.toString(utterance).equals(id))
+                                speech.quietUntil = SystemClock.elapsedRealtime() + 160;
+                        });
+                    }
+                });
+                Set<Voice> voices = tts.getVoices();
+                if (voices == null) return;
+                Voice selected = null;
+                for (Voice v : voices) {
+                    if (!"en".equals(v.getLocale().getLanguage()) || v.isNetworkConnectionRequired()
+                            || (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) continue;
+                    selected = v;
+                    if (Locale.US.equals(v.getLocale())) break;
+                }
+                if (selected != null) voiceReady = tts.setVoice(selected) == TextToSpeech.SUCCESS;
+            } catch (RuntimeException ignored) { voiceReady = false; }
         }));
     }
     private void reply(String text) {
@@ -133,13 +235,16 @@ public final class Listener extends Service {
         // Only generic responses go to this public notification, never a name or message.
         publicReply = text;
         refresh();
-        if (voiceReady && MainActivity.prefs(this).getBoolean("voice", true)
-                && tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply") == TextToSpeech.SUCCESS) {
-            speech.quietUntil = SystemClock.elapsedRealtime() + Math.min(4400, 600 + 58L * text.length());
+        if (voiceReady && MainActivity.prefs(this).getBoolean("voice", true)) {
+            try {
+                if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, Long.toString(++utterance)) == TextToSpeech.SUCCESS)
+                    speech.quietUntil = SystemClock.elapsedRealtime() + Math.min(6000, 1100 + 65L * text.length());
+                else voiceReady = false;
+            } catch (RuntimeException ignored) { voiceReady = false; }
         }
     }
 
-    float level() { return speech.level; }
+    float level() { return speech == null ? 0 : speech.level; }
     private boolean canUseTorch() {
         return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     }
@@ -236,6 +341,10 @@ public final class Listener extends Service {
                 Context origin = Assistant.current == null ? this : Assistant.current;
                 origin.startActivity(gate);
                 status = "Waiting for Android.";
+                int current = ticket;
+                ui.postDelayed(() -> {
+                    if (valid(current) && !authenticating) reply("Tap the Jarvis notification to continue.");
+                }, 3000);
                 return;
             } catch (RuntimeException ignored) {}
         }
@@ -274,7 +383,8 @@ public final class Listener extends Service {
     @Override public void onDestroy() {
         if (live == this) {
             live = null;
-            speech.stopped = true;
+            if (speech != null) speech.stop();
+            if (cue != null) cue.release();
             clearPending();
             ui.removeCallbacksAndMessages(null);
             if (cpu != null && cpu.isHeld()) cpu.release();

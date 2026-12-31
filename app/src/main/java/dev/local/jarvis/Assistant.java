@@ -80,10 +80,10 @@ public final class Assistant extends VoiceInteractionService {
             try { cb.error(code); } catch (RemoteException ignored) {}
         }
         @Override protected void onStopListening(Callback cb) {
-            if (active != null) active.stopped = true;
+            if (active != null) active.stop();
         }
         @Override protected void onCancel(Callback cb) {
-            if (active != null) active.stopped = true;
+            if (active != null) active.stop();
             active = null;
         }
         @Override public void onDestroy() { onCancel(null); super.onDestroy(); }

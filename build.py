@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import tempfile
 import urllib.request
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -36,6 +37,35 @@ def run(*cmd, **kw):
     subprocess.run([str(x) for x in cmd], check=True, **kw)
 
 
+def test_speech(tmp, ecj, classes, model):
+    """Run synthetic English audio through the application's real streaming decoder."""
+    desktop = [
+        fetch(CENTRAL + "com/alphacephei/vosk/0.3.45/vosk-0.3.45.jar",
+              "9e38e96e4448a41d889bb254b2f8424945554945c6e77e1cd97a3d8633fac2ba"),
+        fetch(CENTRAL + "net/java/dev/jna/jna/5.18.1/jna-5.18.1.jar",
+              "260c4b1e22b1db9e110ee441c4f13ce115f841fa48c41d78750986214b395557"),
+        fetch(CENTRAL + "org/json/json/20240303/json-20240303.jar",
+              "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed")
+    ]
+    audio = tmp / "audio"
+    audio.mkdir()
+    with ZipFile(model) as zipped:
+        zipped.extractall(audio)
+    for name, phrase in {
+        "direct": "jarvis what time is it", "wake": "jarvis", "time": "what time is it",
+        "hey": "hey jarvis", "torch": "turn on the torch", "unlock": "jarvis unlock my phone",
+        "status": "jarvis battery level", "check": "what is the time", "stop": "jarvis stop listening"
+    }.items():
+        pcm = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                                       "flite=text=" + phrase + ":voice=slt", "-ar", "16000", "-f", "s16le", "-"])
+        (audio / (name + ".raw")).write_bytes(bytes(8000) + pcm + bytes(54000))
+    libs = os.pathsep.join(map(str, [classes, *desktop]))
+    run(*ecj, "-bootclasspath", os.pathsep.join(map(str, [API, TOOLS / "core-lambda-stubs.jar"])),
+        "-cp", libs, "-d", audio, "tests/StreamingTest.java")
+    run("java", "-cp", os.pathsep.join([str(audio), libs, str(API.resolve())]),
+        "dev.local.jarvis.StreamingTest", cwd=audio)
+
+
 def build(tmp):
     compiler = fetch(CENTRAL + "org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar",
                      "01f5a92ac19bb2b3bf85e295a68f2c73c264369109158b566ce9b490af982948")
@@ -46,7 +76,7 @@ def build(tmp):
             fetch(CENTRAL + "net/java/dev/jna/jna/5.18.1/jna-5.18.1.aar",
                   "7f053e3ec99e14dd71259c82c1c8a02738d64a13c31226b2acc170f3060951e0")]
     ecj = ["java", "-jar", compiler, "-1.8", "-encoding", "UTF-8", "-proc:none"]
-    run(*ecj, "-d", tmp / "test", SRC / "Command.java", "tests/CommandTest.java")
+    run(*ecj, "-d", tmp / "test", SRC / "Command.java", SRC / "VoiceWindow.java", SRC / "Pcm.java", "tests/CommandTest.java")
     run("java", "-cp", tmp / "test", "dev.local.jarvis.CommandTest")
     apk = tmp / "base.apk"
     gen = tmp / "gen"
@@ -70,6 +100,8 @@ def build(tmp):
     classes = tmp / "classes"
     run(*ecj, "-bootclasspath", os.pathsep.join(map(str, [API, TOOLS / "core-lambda-stubs.jar"])),
         "-cp", os.pathsep.join(map(str, jars)), "-d", classes, MAIN / "java", gen)
+    if "--test-speech" in sys.argv:
+        test_speech(tmp, ecj, classes, model)
     run(TOOLS / "d8", "--release", "--min-api", "28", "--lib", API, "--output", tmp,
         *jars, *classes.rglob("*.class"))
     with ZipFile(apk, "a") as bundle:

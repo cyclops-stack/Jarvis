@@ -24,7 +24,10 @@ final class Directory {
             Intent launch = Intent.makeMainActivity(new ComponentName(a.packageName, a.name));
             String name = Command.normalize(info.loadLabel(pm).toString());
             register(name, launch);
-            if (name.equals("whatsapp")) register("whats app", launch);
+            if (name.equals("whatsapp")) {
+                register("whats app", launch);
+                register("what's app", launch);
+            }
             if (name.equals("youtube")) register("you tube", launch);
             if (name.equals("gmail")) register("g mail", launch);
             if (name.startsWith("google ")) register(name.substring(7), launch);
