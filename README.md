@@ -1,10 +1,12 @@
 # Jarvis for Android
 
-Jarvis 1.1.1 build 5 is an optional local Android update with a Groq free-plan option and the existing OpenAI option. The public release still points to build 4. Phone commands work offline. No API key is bundled.
+[Download Jarvis 1.1.1 build 5](https://github.com/cyclops-stack/Jarvis/raw/refs/heads/version-one/releases/v1.1.1/Jarvis.apk) · [Release notes](https://github.com/cyclops-stack/Jarvis/releases/tag/v1.1.1) · [SHA-256 checksum](releases/v1.1.1/SHA256SUMS)
+
+Jarvis 1.1.1 build 5 supports optional online chat through Groq or OpenAI. Phone commands work offline. No API key is bundled.
 
 ## Install or update
 
-Open **Jarvis-1.1.1-build5.apk** and choose **Update**. Check the build number at the bottom of Setup. This build is distributed outside Google Play. Keep Play Protect enabled.
+Open **Jarvis.apk** and choose **Update**. Check the build number at the bottom of Setup. This build is distributed outside Google Play. Keep Play Protect enabled.
 
 ## First voice check
 

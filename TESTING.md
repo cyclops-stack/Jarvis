@@ -1,5 +1,9 @@
 # Verification
 
+## 1.1.1 build 5
+
+The APK was signed and packaged without runtime testing. The provider picker and live Groq and OpenAI sessions have not been tested in this build.
+
 ## 1.1.1 build 4
 
 Packaged without running the app test suites or emulator. The previous build’s results do not verify automatic bilingual recognition, unlock changes, connectivity controls, expanded commands or WhatsApp dictation. Android and HyperOS can require authentication or manual confirmation.
