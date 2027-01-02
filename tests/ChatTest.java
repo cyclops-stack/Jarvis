@@ -33,7 +33,7 @@ public final class ChatTest {
                 return transport = new Fake(url);
             }
         });
-        Chat chat = new Chat("test-only-secret");
+        Chat chat = new Chat(Chat.Provider.OPENAI,"sk-test-only-secret");
         for (int n=0;n<7;n++) {
             if (!"नमस्ते".equals(chat.ask("Question "+n,true))) throw new AssertionError("response");
             String raw = transport.body.toString("UTF-8");
@@ -41,7 +41,7 @@ public final class ChatTest {
             if (messages.length()!=2+Math.min(8,n*2) || raw.contains("test-only-secret")
                     || !transport.getURL().toString().equals("https://api.openai.com/v1/chat/completions")
                     || transport.getInstanceFollowRedirects()
-                    || !transport.getRequestProperty("Authorization").equals("Bearer test-only-secret"))
+                    || !transport.getRequestProperty("Authorization").equals("Bearer sk-test-only-secret"))
                 throw new AssertionError("request");
         }
         chat.close();

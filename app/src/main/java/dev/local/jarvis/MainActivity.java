@@ -230,26 +230,36 @@ public final class MainActivity extends Activity {
         Listener l = Listener.live;
         if (l == null || !l.ready) return;
         if (l.chat != null) { l.endChat(); update(); return; }
+        new AlertDialog.Builder(this).setTitle("Choose a chat provider")
+            .setItems(new String[]{"Groq · Free plan available", "OpenAI · Separate API billing"},
+                (d,i) -> enterKey(l,i==0?Chat.Provider.GROQ:Chat.Provider.OPENAI))
+            .setNegativeButton("Cancel",null).show();
+    }
+
+    private void enterKey(Listener l,Chat.Provider provider) {
         EditText field = new EditText(this);
-        field.setHint("OpenAI API key");
+        field.setHint(provider.label+" API key ("+provider.prefix+"…)");
         field.setSingleLine();
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         field.setSaveEnabled(false);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Online conversation")
-            .setMessage("Optional. While Jarvis is open and unlocked, questions after the beep and recent conversation text go to OpenAI. After a reply, the mic listens for a follow-up for 15 seconds. Anyone nearby can ask. OpenAI bills API usage separately from ChatGPT subscriptions. No key is needed for phone commands. The key stays in memory until you leave or end chat. No audio is uploaded.")
+        String cost=provider==Chat.Provider.GROQ
+                ? "Use a Groq Free account to avoid charges. Usage limits apply. Jarvis never switches to a paid provider."
+                : "OpenAI API usage costs extra, even with a ChatGPT subscription.";
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(provider.label+" chat")
+            .setMessage(cost+"\n\nQuestions and recent text go to "+provider.label+". Audio stays on this phone. Anyone nearby may ask a question, including during 15-second follow-ups. Leaving Voice ends chat and clears the session key.")
             .setView(field).setNegativeButton("Cancel",null)
             .setNeutralButton("Get API key",(d,w) -> {
                 field.setText("");
-                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.openai.com/api-keys"))); }
-                catch (RuntimeException e) { toast("Open platform.openai.com/api-keys in a browser."); }
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(provider.keyPage))); }
+                catch (RuntimeException e) { toast("Open "+provider.keyPage+" in a browser."); }
             })
             .setPositiveButton("Start chat",(d,w) -> {
                 String key = field.getText().toString().trim();
                 field.setText("");
-                if (key.isEmpty() || key.contains("\n") || key.contains("\r")) { toast("Enter a valid API key."); return; }
+                if (!provider.accepts(key)) { toast("Use a "+provider.label+" key starting with "+provider.prefix); return; }
                 if (Listener.live == l && visible) {
-                    l.chat = new Chat(key);
+                    l.chat = new Chat(provider,key);
                     l.tapToSpeak();
                     update();
                 }
@@ -320,7 +330,7 @@ public final class MainActivity extends Activity {
         change(caption,msg);
         inputInfo.setVisibility((ready && !armed) || issue ? View.VISIBLE : View.GONE);
         chatButton.setVisibility(ready ? View.VISIBLE : View.GONE);
-        if (ready) change(chatButton,l.chat == null ? "Online chat  ·  Optional" : "End online chat");
+        if (ready) change(chatButton,l.chat == null ? "Online chat  ·  Optional" : "End "+l.chat.provider.label+" chat");
         replyTest.setVisibility(ready ? View.VISIBLE : View.GONE);
         voiceInfo.setVisibility(ready ? View.VISIBLE : View.GONE);
         if (ready) {
@@ -454,10 +464,10 @@ public final class MainActivity extends Activity {
         }
         if (Listener.live != null) note("Adding a name refreshes the microphone automatically.",10);
         section("Privacy & battery");
-        note("The microphone stays active until you stop listening. Audio stays on this phone. Optional online chat sends questions and recent conversation text to OpenAI. Listening with the screen off uses extra battery. Android may stop the service to save power.",10);
+        note("The microphone stays active until you stop listening. Audio stays on this phone. Optional online chat sends questions and recent conversation text to your selected provider. Listening with the screen off uses extra battery. Android may stop the service to save power.",10);
         card("App permissions","Manage microphone, camera and notification access.","Open",this::appSettings);
         note("On HyperOS, if the mic stops after locking, check Jarvis → Battery saver in App info. Allow background use if you want to keep listening.",12);
-        note("Jarvis 1.1.1   ·   Build 4   ·   English + Hinglish",22);
+        note("Jarvis 1.1.1   ·   Build 5   ·   English + Hinglish",22);
     }
     private void trySettings(String... actions) {
         for (String action : actions) {

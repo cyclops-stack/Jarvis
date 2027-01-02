@@ -94,7 +94,15 @@ public final class Listener extends Service {
         new Thread(() -> {
             String result;
             try { result = session.ask(question,hi); }
-            catch (Exception e) { result = hi ? "कनेक्शन या एपीआई कुंजी जांचें।" : "Chat unavailable. Check your connection, API key and billing."; }
+            catch (Exception e) {
+                String notice=e instanceof Chat.RequestError ? e.getMessage() : session.provider.label+" chat unavailable. Check your connection and try again.";
+                ui.post(() -> {
+                    if (session!=chat || live!=this) return;
+                    endChat();
+                    status=notice;
+                });
+                return;
+            }
             String answer = result;
             ui.post(() -> {
                 session.busy = false;

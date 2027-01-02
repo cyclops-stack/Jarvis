@@ -1,12 +1,10 @@
 # Jarvis for Android
 
-Jarvis 1.1.1 build 4 runs on Android 9 or later. Speech recognition and supported phone actions run locally. Optional online conversation requires your own OpenAI API key and an internet connection.
-
-[Download Jarvis 1.1.1 build 4 for Android](https://github.com/cyclops-stack/Jarvis/raw/refs/heads/version-one/releases/v1.1.1/Jarvis.apk) · [Release notes](https://github.com/cyclops-stack/Jarvis/releases/tag/v1.1.1) · [SHA-256 checksum](releases/v1.1.1/SHA256SUMS)
+Jarvis 1.1.1 build 5 is an optional local Android update with a Groq free-plan option and the existing OpenAI option. The public release still points to build 4. Phone commands work offline. No API key is bundled.
 
 ## Install or update
 
-Open **Jarvis.apk** and choose **Update**. The version name stays at 1.1.1. Android version code 4 replaces the original build 3. See the bottom of Setup for your build number. You can leave the existing installation in place. This build is distributed outside Google Play. Keep Play Protect enabled. Allow about 500 MB of free space for the download, installation and both speech models.
+Open **Jarvis-1.1.1-build5.apk** and choose **Update**. Check the build number at the bottom of Setup. This build is distributed outside Google Play. Keep Play Protect enabled.
 
 ## First voice check
 
@@ -24,11 +22,13 @@ Open **Jarvis.apk** and choose **Update**. The version name stays at 1.1.1. Andr
 
 Offline small talk includes “kaise ho”, “ek joke sunao”, “how are you?”, “thank you” and “what day is it?”. Install offline English and Hindi voices in **Setup → System voice**. Some replies are in English. Jarvis prefers a slightly lower British English voice when available. Voice quality depends on the installed text-to-speech engine.
 
-**Online chat** on the Voice tab appears after starting the microphone. Stay on the unlocked Voice screen, enter your own OpenAI API key and choose Start chat. Ask a question when **Speak now** appears. After an online reply, you have 15 seconds for a conversational follow-up. These follow-ups cannot trigger phone actions. Say “Jarvis” again after a timeout. Tap **End online chat** or leave the app to end the session. To return to offline controls immediately, end chat.
+**Online chat** on the Voice tab appears after starting the microphone. Stay on the unlocked Voice screen, select Groq or OpenAI, enter your own key for that provider and choose Start chat. Ask a question when **Speak now** appears. After an online reply, you have 15 seconds for a conversational follow-up. These follow-ups cannot trigger phone actions. Say “Jarvis” again after a timeout. Tap **End online chat** or leave the app to end the session. To return to offline controls immediately, end chat.
 
-**API key.** Use **Get API key** in the chat dialog or go to [OpenAI API keys](https://platform.openai.com/api-keys) and create a new secret key for your own use. [API billing](https://platform.openai.com/settings/organization/billing/overview) is separate from a ChatGPT subscription. Never share the key or put it in source code. You can skip online chat entirely for the device commands below.
+**Free option.** Use [Groq Console](https://console.groq.com/keys) with a Free plan organization and create a private Groq key. Select Groq in Online chat. [Limits](https://console.groq.com/docs/rate-limits) apply to the selected model, openai/gpt-oss-20b. A paid Groq account may incur charges. Jarvis cannot determine your account plan. It ends chat on errors without retrying with another provider. See [Groq data handling](https://console.groq.com/docs/your-data).
 
-**Privacy and cost.** Anyone nearby can speak. With online chat enabled, unmatched free speech and conversation turns go to OpenAI along with up to four previous turns, using gpt-4.1-mini. API billing is separate from ChatGPT. Internet permission is included for this opt-in feature. The app does not upload audio, the contact database or screen content. Any words interpreted as a chat question can be sent as text. End online chat before dictating private information. The app keeps the key and chat history in memory for the session. Closing the session cannot retract data already sent. Do not speak passwords, banking details or other secrets. Responses may be inaccurate. Only explicitly supported device actions can run.
+**OpenAI option.** For gpt-4.1-mini, use [OpenAI keys](https://platform.openai.com/api-keys). API billing is separate from ChatGPT subscriptions.
+
+**Privacy and cost.** Anyone nearby can speak. With online chat enabled, unmatched free speech and conversation turns go to your selected provider along with up to four previous turns. API billing is separate from ChatGPT. Internet permission is included for this opt-in feature. The app does not upload audio, the contact database or screen content. Any words interpreted as a chat question can be sent as text. End online chat before dictating private information. The app keeps the key and chat history in memory for the session. Closing the session cannot retract data already sent. Do not speak passwords, banking details or other secrets. Responses may be inaccurate. Only explicitly supported device actions can run.
 
 **Screen lock** in Setup lets you grant Android device administrator permission for force-lock only. This is optional. Once enabled, say “Jarvis, lock my phone”. Anyone nearby can trigger it. Some devices require a PIN or password after a forced lock. Disable Screen lock before uninstalling. Unlocking is a separate request handled by Android. Jarvis cannot disable your secure lock or bypass banking app authentication.
 
