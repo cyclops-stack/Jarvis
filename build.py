@@ -80,8 +80,9 @@ def build(tmp):
             fetch(CENTRAL + "net/java/dev/jna/jna/5.18.1/jna-5.18.1.aar",
                   "7f053e3ec99e14dd71259c82c1c8a02738d64a13c31226b2acc170f3060951e0")]
     ecj = ["java", "-jar", compiler, "-1.8", "-encoding", "UTF-8", "-proc:none"]
-    run(*ecj, "-d", tmp / "test", SRC / "Command.java", SRC / "VoiceWindow.java", SRC / "Pcm.java", SRC / "Conversation.java", "tests/CommandTest.java")
-    run("java", "-cp", tmp / "test", "dev.local.jarvis.CommandTest")
+    if "--skip-tests" not in sys.argv:
+        run(*ecj, "-d", tmp / "test", SRC / "Command.java", SRC / "VoiceWindow.java", SRC / "Pcm.java", SRC / "Conversation.java", SRC / "Hinglish.java", "tests/CommandTest.java")
+        run("java", "-cp", tmp / "test", "dev.local.jarvis.CommandTest")
     apk = tmp / "base.apk"
     gen = tmp / "gen"
     run(TOOLS / "aapt2", "compile", "--dir", MAIN / "res", "-o", tmp / "res.zip")
@@ -105,7 +106,7 @@ def build(tmp):
     classes = tmp / "classes"
     run(*ecj, "-bootclasspath", os.pathsep.join(map(str, [API, TOOLS / "core-lambda-stubs.jar"])),
         "-cp", os.pathsep.join(map(str, jars)), "-d", classes, MAIN / "java", gen)
-    if "--test-speech" in sys.argv:
+    if "--test-speech" in sys.argv and "--skip-tests" not in sys.argv:
         test_speech(tmp, ecj, classes, model)
     run(TOOLS / "d8", "--release", "--min-api", "28", "--lib", API, "--output", tmp,
         *jars, *classes.rglob("*.class"))

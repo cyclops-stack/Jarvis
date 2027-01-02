@@ -33,7 +33,29 @@ public final class Listener extends Service {
         if (chat != null && !chat.busy && unlocked() && speech != null && !speech.stopped)
             speech.followUp();
     };
-    boolean hindiMode() { return MainActivity.prefs(this).getBoolean("hindi",false); }
+    private boolean mixed;
+    private DraftActivity dictating;
+    private int draftToken;
+    boolean hindiMode() { return mixed; }
+    private void beep() {
+        try {
+            if (cue == null) cue = new ToneGenerator(AudioManager.STREAM_MUSIC,45);
+            cue.startTone(ToneGenerator.TONE_PROP_BEEP,90);
+        } catch (RuntimeException ignored) {}
+    }
+    int beginDraft(DraftActivity activity) {
+        endChat();
+        dictating=activity;
+        tapToSpeak();
+        speech.dictate(++draftToken);
+        beep();
+        return draftToken;
+    }
+    void endDraft(DraftActivity activity) {
+        if (dictating!=activity) return;
+        dictating=null;
+        if (speech!=null) speech.dictate(0);
+    }
     private boolean unlocked() {
         KeyguardManager k = getSystemService(KeyguardManager.class);
         return MainActivity.visible && !k.isDeviceLocked() && !k.isKeyguardLocked();
@@ -59,10 +81,14 @@ public final class Listener extends Service {
         if (session != null && question.matches("end chat|stop chat|चैट बंद करो")) { endChat(); return; }
         if (local != null && session == null) { reply(local); return; }
         if (session == null || !unlocked()) {
-            reply(hi ? "इस सवाल के लिए जार्विस में ऑनलाइन चैट खोलें।" : "For an open question, enable Online chat on the Voice screen.");
+            reply(hi ? "इस question के लिए Online chat शुरू करें।" : "For an open question, enable Online chat on the Voice screen.");
             return;
         }
         if (session.busy) return;
+        if (question.matches(".*(whatsapp|what.s app|whats app|व्हाट्स|वाट्स|saying).*")) {
+            reply("For a message, end chat and say WhatsApp followed by a saved name.");
+            return;
+        }
         session.busy = true;
         status = hi ? "सोच रहा हूँ…" : "Thinking…";
         new Thread(() -> {
@@ -159,9 +185,9 @@ public final class Listener extends Service {
 
     String voiceState() {
         if (!MainActivity.prefs(this).getBoolean("voice",true)) return "Spoken replies are off.";
-        if (hindiMode() && hindi == null && speechChecked) return "Install an offline Hindi voice in System voice.";
+        if (speechChecked && english!=null && hindi==null) return "English voice ready. Add a Hindi voice for spoken Hinglish.";
         if (voiceReady) return getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC) == 0
-                ? "Media volume is muted." : hindiMode() ? "हिन्दी आवाज़ तैयार है।" : "English voice ready.";
+                ? "Media volume is muted." : english!=null && hindi!=null ? "English and Hinglish voices ready." : "System voice ready.";
         if (!speechChecked) return "Checking the English voice…";
         return "No offline English voice. Install one in Text-to-speech settings.";
     }
@@ -171,7 +197,7 @@ public final class Listener extends Service {
         return ready ? speech.wake.feedback(SystemClock.elapsedRealtime()) : VoiceWindow.Feedback.NONE;
     }
     String inputState() {
-        if (!ready) return "Loading English speech recognition…";
+        if (!ready) return "Loading English and Hinglish recognition…";
         if (inputIssue() != null) return inputIssue();
         long now = SystemClock.elapsedRealtime();
         if (speech.quietUntil > now) return "Speaking…";
@@ -203,15 +229,22 @@ public final class Listener extends Service {
                     ui.post(() -> {
                         if (live != Listener.this || speech != engine) return;
                         status = "";
-                        try {
-                            if (cue == null) cue = new ToneGenerator(AudioManager.STREAM_MUSIC,45);
-                            cue.startTone(ToneGenerator.TONE_PROP_BEEP,90);
-                        } catch (RuntimeException ignored) {}
+                        beep();
                     });
                 }
-                public void command(Command c) {
+                public void draft(int id,String text) {
                     ui.post(() -> {
-                        if (live == Listener.this && speech == engine) execute(c);
+                        if (live==Listener.this && speech==engine && dictating!=null && id==draftToken)
+                            dictating.receive(id,text);
+                    });
+                }
+                public void command(Command c) { command(c,false); }
+                public void command(Command c,boolean hinglish) {
+                    ui.post(() -> {
+                        if (live == Listener.this && speech == engine && dictating==null) {
+                            mixed=hinglish;
+                            execute(c);
+                        }
                     });
                 }
             });
@@ -284,7 +317,7 @@ public final class Listener extends Service {
                     if (v.getLocale().getLanguage().equals("hi")) hindi = v;
                     if (v.getLocale().getLanguage().equals("en") && (english == null || Locale.UK.equals(v.getLocale()))) english = v;
                 }
-                Voice selected = hindiMode() && hindi != null ? hindi : english;
+                Voice selected = english!=null ? english : hindi;
                 if (selected != null) voiceReady = tts.setVoice(selected) == TextToSpeech.SUCCESS;
             } catch (RuntimeException ignored) { voiceReady = false; }
         }));
@@ -325,7 +358,7 @@ public final class Listener extends Service {
                         && Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(camera.get(CameraCharacteristics.LENS_FACING))) {
                     manager.setTorchMode(id, on);
                     torch = on ? id : null;
-                    reply(on ? "Flashlight on." : "Flashlight off.");
+                    reply(hindiMode() ? (on ? "Flashlight on कर दी।" : "Flashlight off कर दी।") : (on ? "Flashlight on." : "Flashlight off."));
                     return;
                 }
             }
@@ -355,6 +388,18 @@ public final class Listener extends Service {
                 case PAUSE: media(KeyEvent.KEYCODE_MEDIA_PAUSE, "Pause"); break;
                 case NEXT: media(KeyEvent.KEYCODE_MEDIA_NEXT, "Next"); break;
                 case PREVIOUS: media(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Previous"); break;
+                case CHARGING:
+                    reply(getSystemService(BatteryManager.class).isCharging() ? "The phone is charging." : "The phone is running on battery.");
+                    break;
+                case MUTE: case UNMUTE: case VOLUME:
+                    AudioManager music=getSystemService(AudioManager.class);
+                    if (c.kind==Command.Kind.VOLUME) {
+                        int max=music.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                        music.setStreamVolume(AudioManager.STREAM_MUSIC,Math.round(max*c.seconds/100f),AudioManager.FLAG_SHOW_UI);
+                    } else music.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                        c.kind==Command.Kind.MUTE?AudioManager.ADJUST_MUTE:AudioManager.ADJUST_UNMUTE,AudioManager.FLAG_SHOW_UI);
+                    status="Media volume changed.";
+                    break;
                 case LOUDER: case QUIETER:
                     AudioManager audio = getSystemService(AudioManager.class);
                     audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, c.kind == Command.Kind.LOUDER
@@ -362,17 +407,17 @@ public final class Listener extends Service {
                     status = "Media volume " + audio.getStreamVolume(AudioManager.STREAM_MUSIC) + " of "
                             + audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) + ".";
                     break;
-                case TIME: reply((hindiMode() ? "अभी समय है " : "It’s ") + DateFormat.getTimeInstance(DateFormat.SHORT, Locale.US).format(new Date()) + "."); break;
+                case TIME: reply((hindiMode() ? "अभी time है " : "It’s ") + DateFormat.getTimeInstance(DateFormat.SHORT, Locale.US).format(new Date()) + "."); break;
                 case BATTERY:
                     int charge = getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-                    reply(charge >= 0 && charge <= 100 ? (hindiMode() ? "बैटरी " + charge + " प्रतिशत है।" : "Battery at " + charge + " percent.") : "Battery level unavailable.");
+                    reply(charge >= 0 && charge <= 100 ? (hindiMode() ? "Battery " + charge + " percent है।" : "Battery at " + charge + " percent.") : "Battery level unavailable.");
                     break;
                 case TIMER:
                     if (timerEnd > 0) { reply("Cancel the current timer first."); break; }
                     notifications.cancel(TIMER_ID);
                     timerEnd = SystemClock.elapsedRealtime() + c.seconds * 1000L;
                     ui.postDelayed(alarm, c.seconds * 1000L);
-                    reply("Timer set for " + Command.duration(c.seconds) + ".");
+                    reply(hindiMode() ? Command.duration(c.seconds)+" का timer लगा दिया।" : "Timer set for " + Command.duration(c.seconds) + ".");
                     break;
                 case TIMER_LEFT:
                     int left = (int)Math.max(0, (timerEnd - SystemClock.elapsedRealtime() + 999) / 1000);
@@ -386,7 +431,7 @@ public final class Listener extends Service {
                     reply(hadTimer ? "Timer canceled." : "No timer running.");
                     break;
                 case STOP: status = "Listening stopped."; stopSelf(); break;
-                case HELP: reply("Try flashlight on, volume up, or set a timer for five minutes."); break;
+                case HELP: reply("Try Wi-Fi settings, WhatsApp Mom, flashlight on or what time is it."); break;
                 default: status = "Try a phrase from Commands."; break;
             }
         } catch (RuntimeException e) { reply("Android couldn’t do that right now."); }
@@ -399,30 +444,49 @@ public final class Listener extends Service {
     }
 
     private void request(Command c) {
-        if (authenticating && valid(ticket)) return;
+        if (authenticating && valid(ticket)) { status="Finish the current Android unlock request."; return; }
+        if (c.kind==Command.Kind.UNLOCK && getSystemService(PowerManager.class).isInteractive()) {
+            KeyguardManager keyguard=getSystemService(KeyguardManager.class);
+            if (!keyguard.isKeyguardLocked() && !keyguard.isDeviceLocked()) {
+                reply("Your phone is already unlocked.");
+                return;
+            }
+        }
         clearPending();
         pending = c;
         ticket = ++sequence;
         expires = SystemClock.elapsedRealtime() + 60000;
         ui.postDelayed(expire, 60000);
-        Intent gate = new Intent(this, UnlockActivity.class).putExtra("ticket", ticket).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent gate = gate();
         PendingIntent tap = PendingIntent.getActivity(this, ticket, gate, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
         notifications.notify(REQUEST_ID, base(REQUEST).setContentTitle("Continue with Jarvis")
                 .setContentText("Tap to continue. Android may ask you to unlock.")
                 .setContentIntent(tap).setAutoCancel(true).setTimeoutAfter(60000).build());
-        if (Assistant.current != null || MainActivity.visible || Build.VERSION.SDK_INT < 29) {
-            try {
-                Context origin = Assistant.current == null ? this : Assistant.current;
-                origin.startActivity(gate);
-                status = "Waiting for Android.";
-                int current = ticket;
-                ui.postDelayed(() -> {
-                    if (valid(current) && !authenticating) reply("Tap the Jarvis notification to continue.");
-                }, 3000);
-                return;
-            } catch (RuntimeException ignored) {}
+        if (!MainActivity.visible && Assistant.current==null && Build.VERSION.SDK_INT>=29) {
+            reply("Tap the Jarvis notification to continue.");
+            return;
         }
-        reply("Tap the Jarvis notification to continue.");
+        int current=ticket;
+        status="Requesting Android authentication…";
+        if (!MainActivity.visible && Assistant.current!=null) {
+            try { Assistant.current.present(current); }
+            catch (RuntimeException e) { openGate(current); }
+            ui.postDelayed(() -> openGate(current),1400);
+        } else openGate(current);
+        ui.postDelayed(() -> {
+            if (valid(current) && !authenticating) reply("Tap the Jarvis notification to continue.");
+        },3200);
+    }
+    Intent gate() {
+        return new Intent(this,UnlockActivity.class).putExtra("ticket",ticket)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    }
+    void openGate(int candidate) {
+        if (!valid(candidate) || authenticating) return;
+        try {
+            Context origin=Assistant.current==null ? this : Assistant.current;
+            origin.startActivity(gate());
+        } catch (RuntimeException ignored) { /* The notification remains available. */ }
     }
     boolean valid(int candidate) {
         return pending != null && ticket == candidate && SystemClock.elapsedRealtime() < expires;
@@ -443,8 +507,27 @@ public final class Listener extends Service {
         if (keyguard.isDeviceLocked() || keyguard.isKeyguardLocked()) { clearPending(); return; }
         Command c = pending;
         clearPending();
-        if (c.kind == Command.Kind.UNLOCK) { status = "Phone unlocked."; return; }
+        if (c.kind == Command.Kind.UNLOCK) { reply("Phone unlocked."); return; }
         try {
+            if (c.kind==Command.Kind.WHATSAPP || c.kind==Command.Kind.WA_CHAT) {
+                if (PhoneActions.whatsApp(this)==null) { reply("Install WhatsApp to use this command."); return; }
+                String phone=c.target.isEmpty()?"":Directory.people(this).getString(c.target,null);
+                if (phone==null) { reply("Save that contact in Setup first."); return; }
+                if (!phone.isEmpty() && !phone.matches("[+][1-9][0-9]{6,14}")) {
+                    reply("Save the WhatsApp number with a plus sign and country code in Setup."); return;
+                }
+                if (c.kind==Command.Kind.WHATSAPP && (c.body.isEmpty() || c.body.contains("[unk]"))) {
+                    activity.startActivity(new Intent(this,DraftActivity.class).putExtra("name",c.target)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } else if (!PhoneActions.message(activity,phone,c.body)) reply("Could not open WhatsApp.");
+                else status="Review the chat in WhatsApp.";
+                return;
+            }
+            if (c.kind==Command.Kind.PANEL || c.kind==Command.Kind.ALARM || c.kind==Command.Kind.SEARCH) {
+                if (PhoneActions.run(activity,c)) status="Check the controls on your phone.";
+                else reply("There is no compatible app for this action.");
+                return;
+            }
             Intent target = directory.lookup(this, c);
             if (target == null) {
                 reply(c.kind == Command.Kind.OPEN ? "I couldn’t match that app." : "Check your contact shortcuts in Setup.");
@@ -457,6 +540,7 @@ public final class Listener extends Service {
     @Override public void onDestroy() {
         if (live == this) {
             endChat();
+            if (dictating!=null) { dictating.finish(); dictating=null; }
             live = null;
             if (speech != null) speech.stop();
             if (cue != null) cue.release();

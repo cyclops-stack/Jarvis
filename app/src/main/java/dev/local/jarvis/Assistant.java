@@ -22,6 +22,12 @@ public final class Assistant extends VoiceInteractionService {
         if (current == this) current = null;
         super.onDestroy();
     }
+    private static final String REQUEST="dev.local.jarvis.REQUEST";
+    void present(int ticket) {
+        Bundle args=new Bundle();
+        args.putInt(REQUEST,ticket);
+        showSession(args,0);
+    }
     @Override public void onLaunchVoiceAssistFromKeyguard() { openPanel(); }
     private void openPanel() {
         startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
@@ -32,8 +38,16 @@ public final class Assistant extends VoiceInteractionService {
             return new VoiceInteractionSession(this) {
                 @Override public void onShow(Bundle args, int flags) {
                     super.onShow(args, flags);
-                    hide();
-                    if (current != null) current.openPanel();
+                    try {
+                        if (args!=null && args.containsKey(REQUEST)) {
+                            Listener l=Listener.live;
+                            int ticket=args.getInt(REQUEST,-1);
+                            if (l!=null && l.valid(ticket)) {
+                                try { startAssistantActivity(l.gate()); }
+                                catch (RuntimeException ignored) { l.openGate(ticket); }
+                            }
+                        } else if (current!=null) current.openPanel();
+                    } finally { hide(); }
                 }
             };
         }

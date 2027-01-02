@@ -62,6 +62,22 @@ public final class CommandTest {
         check(wake.free("who are you",30000)==null,"close chat turn");
         check(Command.parse("jarvis lock my phone").kind==LOCK,"lock");
         check(Conversation.local("नमस्ते",true)!=null,"Hindi greeting");
+        check(Conversation.action("time batao").equals("time"),"mixed time");
+        check(Conversation.action("फ्लैश लाइट ऑन कर दो").equals("flashlight on"),"ASR flashlight");
+        check(Conversation.action("flashlight on kar do").equals("flashlight on"),"Roman flashlight");
+        check(Conversation.action("battery कितनी बची है").equals("battery level"),"mixed battery");
+        check(Conversation.action("volume kam karo").equals("volume down"),"mixed volume");
+        check(Conversation.action("camera खोल दो").equals("open camera"),"mixed camera");
+        check(Conversation.action("पांच मिनट का टाइमर लगा दो").equals("timer for 5 minutes"),"mixed timer");
+        check(Conversation.action("phone unlock kar do").equals("unlock phone"),"mixed unlock");
+        check(Conversation.action("phone lock mat karo").indexOf("lock phone")<0,"negative lock");
+        check(Hinglish.recover("लाइट ऑन था","लाइट ऑफ करो").equals("लाइट ऑन था"),"contradictory direction");
+        check(Hinglish.recover("फोन था","फोन लॉक करो").equals("फोन था"),"no inferred lock");
+        check(Conversation.local("kaise ho",true).contains("day"),"Hinglish reply");
+        wake.arm(40000,true);
+        check(wake.free("mera phone unlock kar do",40100).needsUnlock(),"mixed secure gate");
+        wake.followUp(42000);
+        check(wake.free("camera kholo",42100).kind==TALK,"mixed conversation only");
         short[] frame = {1000,2000,3000,4000};
         short[] samples = new short[4];
         Pcm pcm = new Pcm(48000);
@@ -70,7 +86,7 @@ public final class CommandTest {
         check(new Pcm(16000).convert(frame,4,samples) == 4 && Arrays.equals(frame,samples), "16 kHz");
         check(Pcm.level(new short[80],80) == 0 && Pcm.level(frame,4) > 0, "silent and active");
         for (Command.Kind k : Command.Kind.values())
-            check(new Command(k).needsUnlock() == EnumSet.of(UNLOCK, OPEN, CALL, TEXT).contains(k), "lock " + k);
+            check(new Command(k).needsUnlock() == EnumSet.of(UNLOCK, OPEN, CALL, TEXT, WHATSAPP, WA_CHAT, PANEL, SEARCH, ALARM).contains(k), "lock " + k);
         for (String p : grammar) if (p.startsWith("jarvis "))
             check(Command.parse(p).kind != UNKNOWN, p);
         System.out.println("PASS • wake phrase, actions, lock policy and " + grammar.size() + " grammar entries");

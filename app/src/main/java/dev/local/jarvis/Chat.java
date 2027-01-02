@@ -26,7 +26,7 @@ final class Chat {
     String ask(String question, boolean hi) throws Exception {
         JSONArray messages = new JSONArray().put(message("system",
             "You are Jarvis, a warm, composed personal voice assistant with dry wit. Give concise spoken answers in "
-            + (hi ? "Hindi using Devanagari" : "English") + ". You cannot perform device actions. Never claim to have performed any. Avoid markdown."));
+            + (hi ? "natural conversational Hinglish. Mix Hindi and English within sentences like a bilingual friend in India. Use Devanagari for Hindi and Latin letters for English. Understand English loanwords transcribed phonetically in Devanagari" : "English") + ". You cannot perform device actions. Never claim to have performed any. Avoid markdown."));
         for (JSONObject item : history) messages.put(item);
         JSONObject q = message("user",question);
         messages.put(q);

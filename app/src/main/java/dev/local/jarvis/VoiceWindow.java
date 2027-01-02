@@ -8,6 +8,8 @@ final class VoiceWindow {
     private boolean tapped;
     private boolean conversationOnly;
 
+    synchronized boolean chatOnly() { return conversationOnly; }
+
     synchronized void followUp(long now) {
         arm(now,true);
         conversationOnly = true;
@@ -55,8 +57,7 @@ final class VoiceWindow {
             set(Feedback.MATCHED,now);
             return new Command(Command.Kind.TALK,"",0,raw.trim());
         }
-        String phrase = Conversation.action(raw);
-        Command c = Command.parse(phrase.startsWith("jarvis ") ? phrase : "jarvis " + phrase);
+        Command c = Command.fromRequest(raw);
         clear();
         set(Feedback.MATCHED, now);
         if (c == null || c.kind == Command.Kind.UNKNOWN || c.kind == Command.Kind.TALK)

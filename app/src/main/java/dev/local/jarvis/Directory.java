@@ -32,6 +32,11 @@ final class Directory {
             if (name.equals("gmail")) register("g mail", launch);
             if (name.startsWith("google ")) register(name.substring(7), launch);
         }
+        String whatsapp=PhoneActions.whatsApp(context);
+        if (whatsapp!=null) {
+            Intent launch=pm.getLaunchIntentForPackage(whatsapp);
+            if (launch!=null) apps.put("whatsapp",launch);
+        } else apps.remove("whatsapp");
         apps.put("settings", new Intent(Settings.ACTION_SETTINGS));
     }
 

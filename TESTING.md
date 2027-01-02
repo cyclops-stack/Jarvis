@@ -1,6 +1,10 @@
 # Verification
 
-## 1.1.1 bilingual conversation and screen controls
+## 1.1.1 build 4
+
+Packaged without running the app test suites or emulator. The previous build’s results do not verify automatic bilingual recognition, unlock changes, connectivity controls, expanded commands or WhatsApp dictation. Android and HyperOS can require authentication or manual confirmation.
+
+## 1.1.1 build 3 bilingual conversation and screen controls
 
 - The build passed the Java checks with 149 grammar entries, including the wake/lock distinction, Hindi actions, question routing and keeping conversational follow-ups separate from phone actions.
 - The desktop streaming test passed all 12 synthetic English audio checks with the two recognizers. This includes “Jarvis, wake up” followed by an open question.

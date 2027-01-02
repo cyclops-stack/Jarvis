@@ -20,6 +20,8 @@ final class Speech {
         void ready();
         default void woke() {}
         void command(Command command);
+        default void command(Command command,boolean mixed) { command(command); }
+        default void draft(int id,String text) {}
     }
 
     volatile boolean stopped;
@@ -56,8 +58,14 @@ final class Speech {
     volatile long lastSound;
     private volatile AudioRecord recording;
     private volatile boolean resetRequested;
-    private Recognizer unrestricted;
-    private boolean hi;
+    private Recognizer unrestricted, regional, hints;
+    private volatile int draftId;
+
+    void dictate(int id) {
+        draftId=id;
+        if (id==0) wake.clear(); else wake.followUp(SystemClock.elapsedRealtime());
+        resetRequested=true;
+    }
 
     void stop() {
         stopped = true;
@@ -98,13 +106,19 @@ final class Speech {
         synchronized (MIC) {
             if (stopped) return "";
             LibVosk.vosk_set_log_level(-2);
-            hi = grammar != null && MainActivity.prefs(context).getBoolean("hindi",false);
+            boolean hi = grammar != null;
             try (Model model = new Model(extract(context,false).getAbsolutePath());
                  Model hindi = hi ? new Model(extract(context,true).getAbsolutePath()) : null;
-                 Recognizer openSpeech = grammar == null ? null : new Recognizer(hi ? hindi : model, RATE);
+                 Recognizer mixed = hi ? new Recognizer(hindi,RATE,new JSONArray(Arrays.asList(Hinglish.HINTS)).toString()) : null;
+                 Recognizer local = hi ? new Recognizer(hindi, RATE) : null;
+                 Recognizer openSpeech = grammar == null ? null : new Recognizer(model, RATE);
                  Recognizer rec = grammar == null ? new Recognizer(model, RATE)
                          : new Recognizer(model, RATE, new JSONArray(grammar).toString())) {
                 if (stopped) return "";
+                hints = mixed;
+                regional = local;
+                if (local!=null) local.setWords(true);
+                if (openSpeech!=null) openSpeech.setWords(true);
                 unrestricted = openSpeech;
                 rec.setWords(true);
                 boolean alternate = MainActivity.prefs(context).getBoolean("alternate", false);
@@ -221,26 +235,54 @@ final class Speech {
         void reset() {
             rec.reset();
             if (unrestricted != null) unrestricted.reset();
+            if (regional != null) regional.reset();
             count = 0;
         }
 
+        private String select(JSONObject english,JSONObject hindi,boolean stripWake,boolean plain) throws Exception {
+            Bilingual a=new Bilingual(english,stripWake);
+            Bilingual b=new Bilingual(hindi,stripWake);
+            if (!plain && hints!=null && !a.action() && !b.action() && !b.text.isEmpty()) {
+                hints.reset();
+                hints.acceptWaveForm(clip,count);
+                String guess=new JSONObject(hints.getFinalResult()).optString("text");
+                String recovered=Hinglish.recover(b.text,guess);
+                if (!recovered.equals(b.text)) return recovered;
+            }
+            return Bilingual.choose(a,b,plain);
+        }
+
         String feed(short[] frame, int read, long now) throws Exception {
+            int draft=draftId;
             boolean free = unrestricted != null && wake.feedback(now) == VoiceWindow.Feedback.AWAKE;
+            if (draft!=0 && !free) return null;
             if (free != freeMode) { reset(); freeMode = free; }
             Recognizer active = free ? unrestricted : rec;
             System.arraycopy(frame, 0, clip, count, read);
             count += read;
             boolean end = active.acceptWaveForm(frame, read);
+            boolean hiEnd=free && regional!=null && regional.acceptWaveForm(frame,read);
             boolean limit = count + RATE/10 > clip.length;
-            if (!end && !limit) return null;
+            if (!end && !hiEnd && !limit) return null;
             JSONObject result = new JSONObject(end ? active.getResult() : active.getFinalResult());
             String text = result.optString("text");
             if (once) return limit || !text.isEmpty() ? text : null;
             if (free) {
-                count = 0;
-                if (!resetRequested && !stopped) {
-                    Command spoken = wake.free(text,now);
-                    if (spoken != null) output.command(spoken);
+                if (regional!=null) {
+                    JSONObject hi=new JSONObject(hiEnd?regional.getResult():regional.getFinalResult());
+                    text=select(result,hi,false,draft!=0 || wake.chatOnly());
+                }
+                count=0;
+                if (resetRequested || stopped || draftId!=draft || text.isEmpty()) return null;
+                if (draft!=0) {
+                    wake.clear();
+                    output.draft(draft,text);
+                } else if (text.equals("[unk]")) {
+                    wake.clear();
+                    output.command(new Command(Command.Kind.UNKNOWN));
+                } else {
+                    Command spoken=wake.free(text,now);
+                    if (spoken!=null) output.command(spoken,Bilingual.mixed(text));
                 }
                 return null;
             }
@@ -249,20 +291,33 @@ final class Speech {
             double score = 0;
             if (index >= 0 && words != null && words.length() > index)
                 score = words.getJSONObject(index).optDouble("conf", 0);
-            if (resetRequested || stopped) { count = 0; return null; }
+            if (resetRequested || stopped || draftId!=0) { count = 0; return null; }
             Command c = wake.accept(text, score, now);
             if (!stopped && index >= 0 && wake.feedback(now) == VoiceWindow.Feedback.AWAKE) output.woke();
-            if (c != null && c.kind == Command.Kind.TEXT && !c.body.isEmpty()) {
+            boolean mixedCommand=false;
+            if (index>=0 && score>=0.78 && regional!=null && c==null && wake.feedback(now)==VoiceWindow.Feedback.UNKNOWN) {
+                // Re-decode a full mixed-language phrase after a confident wake, using both models.
+                unrestricted.reset();
+                regional.reset();
+                unrestricted.acceptWaveForm(clip,count);
+                regional.acceptWaveForm(clip,count);
+                String phrase=select(new JSONObject(unrestricted.getFinalResult()),new JSONObject(regional.getFinalResult()),true,false);
+                if (!phrase.isEmpty() && !phrase.equals("[unk]")) {
+                    c=Command.fromRequest(phrase);
+                    mixedCommand=Bilingual.mixed(phrase);
+                }
+            }
+            if (c != null && (c.kind == Command.Kind.TEXT || c.kind==Command.Kind.WHATSAPP) && !c.body.isEmpty()) {
                 // Dictation is data, never a second command.
                 try (Recognizer dictation = new Recognizer(model, RATE)) {
                     dictation.acceptWaveForm(clip, count);
                     String sentence = new JSONObject(dictation.getFinalResult()).optString("text");
                     int start = sentence.indexOf(" saying ");
                     String body = start < 0 ? "" : sentence.substring(start + 8).trim();
-                    c = new Command(Command.Kind.TEXT, c.target, 0, body);
+                    c = new Command(c.kind, c.target, 0, body);
                 }
             }
-            if (!stopped && c != null) output.command(c);
+            if (!stopped && !resetRequested && draftId==0 && c != null) output.command(c,mixedCommand);
             count = 0;
             return null;
         }
